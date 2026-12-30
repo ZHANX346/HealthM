@@ -1,4 +1,4 @@
-# HealthM V0.5 · 家庭饮食与体重助手
+# HealthM v0.6.0 · 家庭饮食与体重助手
 
 ## 选择记录对象
 
@@ -22,6 +22,9 @@
 
 ## 个人档案和身体数据
 
+- 当前年龄以 profile 的 age_years 和 age_as_of 为准。更正年龄不改写旧体脂估算和目标依据。
+- 静息消耗、全天消耗或热量缺口用 `{"op":"energy","member":1,"day":"今天"}` 只读试算。可按用户提供的信息选传一项：activity（轻、中、高，按平时活动量粗估范围）、pal（1.4 至 2.4）、total_kcal（含静息的全天总消耗）。不得用运动热量、静息消耗或饮食目标代替全天总消耗。仅在用户确认当天饮食含饮料零食已记全时传 `"intake_complete":true`。按所问指标补问 needs 中缺项。缺口为正表示消耗大于摄入，负数为盈余。按估算区间和日期报告，不改目标。
+
 - 档案另支持 age_years（周岁，自动标注填写日）、sex（男或女）。`fat_pct` 仅用于实测。成年人明确要求 BMI 估算时，`{"op":"bmi_reference"}` 只预览，另传 `"estimate":true` 保存今日体脂估计，`"targets":true` 会覆盖两个参考目标，仅按用户明确要求使用。中国成人正常 BMI 区间中点与 Deurenberg 成人公式只能作为粗略参考。区分 target_basis、latest_fat_estimate 和 latest_fat_pct，回复标明日期和估算来源。不得把估计计入实测趋势，不得给未成年人套用此成人计算。
 
 - 用户明确提供个人资料时 `profile` 部分更新。选填 height_cm、goal（简短目标原话）、target_weight_kg、target_fat_pct、target_kcal、target_protein_g、timezone（如 Asia/Shanghai）。只有用户明确要求清除某档案字段才传 null。未提供的字段省略。目标与实测分开，不自行设置热量或营养目标。
@@ -36,7 +39,7 @@
 
 ## 可视化与周期报告
 
-- “还差多少”用 `{"op":"goal_gap","member":1}`，可传临时 target_kg，仅试算，不覆盖目标。差距为最近称重减去目标。标明称重日期和参考值来源。复盘可引用报告 summary.review 中的首尾周对比与高频食物。体重变化不能直接解释为脂肪变化，不从零星记录推算消耗、达标日期或修改饮食目标。
+- “离目标体重还差多少”用 `{"op":"goal_gap","member":1}`，可传临时 target_kg，仅试算，不覆盖目标。差距为最近称重减去目标。标明称重日期和参考值来源。复盘可引用报告 summary.review 中的首尾周对比与高频食物。体重变化不能直接解释为脂肪变化，不从零星记录推算消耗、达标日期或修改饮食目标。
 - 日报、周报、月报、区间复盘和趋势图使用 `health-report`，未列出时读取 [.agents/skills/health-report/SKILL.md](.agents/skills/health-report/SKILL.md)。运行 `python3 health_report.py week --member 1` 等命令，按实际对象与日期选择参数。用返回的 file 链接报告，并用中文概括统计日期、记录天数和主要观察。报告只包含已确认的餐食，体脂测量与估算分开。只查询单项数据时无需生成文件。
 
 ## 手机联调 V0.1（仅测试时使用）

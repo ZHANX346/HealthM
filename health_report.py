@@ -1,4 +1,4 @@
-"""HealthM 0.5: read-only snapshots. Render plain HTML with no remote dependencies."""
+"""HealthM read-only snapshots. Render plain HTML with no remote dependencies."""
 import argparse
 from collections import defaultdict
 from contextlib import closing

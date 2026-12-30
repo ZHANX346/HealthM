@@ -46,7 +46,9 @@ class Bridge(unittest.IsolatedAsyncioTestCase):
         async with stdio_client(params) as streams, ClientSession(*streams) as session:
             await session.initialize()
             tools = (await session.list_tools()).tools
-            self.assertEqual(len(tools), 17)
+            self.assertEqual(len(tools), 19)
+            for name in ("healthm_profile", "healthm_energy"):
+                self.assertTrue(next(t for t in tools if t.name == name).annotations.readOnlyHint)
             self.assertTrue(all(t.annotations.openWorldHint is False for t in tools))
             self.assertTrue(all(not t.inputSchema["additionalProperties"] for t in tools))
 
@@ -61,6 +63,11 @@ class Bridge(unittest.IsolatedAsyncioTestCase):
             check = await call("ping")
             self.assertEqual(check["receipt"], (self.path.parents[1]/".bridge/last-check").read_text().strip())
             self.assertEqual((await call("diary"))["days"], {})
+            self.assertIsNone((await call("profile"))["profile"]["latest_weight_kg"])
+            self.assertIsNone((await call("energy"))["weight"])
+            await call("profile", error=True, age_years=44)
+            await call("energy", error=True, member=2)
+            await call("energy", error=True, intake_complete="yes")
             self.assertEqual((await call("pending"))["pending"], [])
             await call("measure", error=True, member=2, weight_kg=60)
             await call("measure", error=True, weight_kg=True)
@@ -68,9 +75,13 @@ class Bridge(unittest.IsolatedAsyncioTestCase):
             await call("confirm", error=True, id=1, version=1)
             await call("sql", error=True)
             self.assertEqual(self.path.read_bytes(), before)
+            with closing(hm.connect(self.path)) as db:
+                hm.execute(db, dict(op="profile", age_years=40, height_cm=180, sex="男"))
             await call("measure", weight_kg=72)
             await call("measure", error=True, weight_kg=73)
             self.assertEqual((await call("latest"))["latest_weight_kg"]["weight_kg"], 72)
+            self.assertEqual((await call("latest"))["height_cm"], 180)
+            self.assertEqual((await call("profile"))["profile"]["age_years"], 40)
             await call("gap", target_kg=68)
             items = [dict(name="测试牛奶", amount=200, unit="ml", basis=100, kcal=60)]
             self.assertEqual((await call("preview", items=items))["totals"]["kcal"], 120)
@@ -83,6 +94,14 @@ class Bridge(unittest.IsolatedAsyncioTestCase):
             await call("confirm", error=True, id=key, version=draft["version"])
             saved = await call("confirm", id=key, version=edit["version"])
             self.assertEqual((await call("diary"))["totals"]["kcal"], 60)
+            before = self.path.read_bytes()
+            preview = (await call("diary"))["energy"]
+            self.assertEqual(preview["resting_kcal"], 1650)
+            self.assertNotIn("profile", preview)
+            self.assertIsNone((await call("energy", activity="中"))["deficit_kcal"])
+            estimate = await call("energy", pal=1.6, intake_complete=True)
+            self.assertEqual(estimate["deficit_kcal"], 2580)
+            self.assertEqual(before, self.path.read_bytes())
             self.assertEqual((await call("report"))["meal_count"], 1)
             await call("cancel", error=True, id=key, version=saved["version"])
             fav = await call("collect", name="测试早餐", meal_id=key, meal_version=saved["version"])

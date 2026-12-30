@@ -62,6 +62,47 @@ class DiaryTest(unittest.TestCase):
         self.assertFalse(self.run_op("status")["profile_set"])
         self.assertIsNone(self.run_op("diary")["totals"]["kcal"])
 
+    def test_energy_preview(self):
+        self.run_op("profile", age_years=40, sex="女", height_cm=160,
+                    weight_kg=65, target_kcal=1800)
+        self.assertIsNone(self.run_op("energy", day="昨天")["resting_kcal"])
+        self.assertIsNone(self.run_op("energy", total_kcal=2100, intake_complete=True)["deficit_kcal"])
+        saved = self.run_op("meal", **meal())
+        self.run_op("confirm", id=saved["id"], version=1)
+        preview = self.run_op("energy")
+        self.assertEqual(preview["resting_kcal"], 1289)
+        self.assertEqual(preview["logged_kcal"], 230)
+        self.assertIsNone(preview["expenditure_kcal"])
+        self.assertEqual(len(preview["needs"]), 2)
+        self.assertIsNone(self.run_op("energy", total_kcal=1800)["deficit_kcal"])
+        light = self.run_op("energy", activity="轻", intake_complete=True)
+        self.assertEqual(light["expenditure_range_kcal"], [1805, 2178])
+        self.assertEqual(light["deficit_range_kcal"], [1575, 1948])
+        self.assertEqual(light["needs"], [])
+        self.run_op("profile", age_years=41)
+        self.assertEqual(self.run_op("energy")["resting_kcal"], 1284)
+        self.run_op("profile", age_years=15)
+        self.assertIsNone(self.run_op("energy", pal=1.5, intake_complete=True)["deficit_kcal"])
+        for args in ({"pal": True}, {"pal": 0.8}, {"total_kcal": 2000, "activity": "高"},
+                     {"activity": "xx"}, {"intake_complete": 1}, {"total_kcal": 0}):
+            with self.assertRaises(ValueError):
+                self.run_op("energy", **args)
+
+    def test_energy_blocked_by_pending_and_unknown(self):
+        args = dict(total_kcal=2000, intake_complete=True)
+        saved = self.run_op("meal", **meal(items=[
+            {"name":"模拟合计", "amount":1, "unit":"份", "kcal":2050}]))
+        self.run_op("confirm", id=saved["id"], version=1)
+        self.assertEqual(self.run_op("energy", **args)["deficit_kcal"], -50)
+        self.run_op("add_member", name="测试家庭成员")
+        self.assertIsNone(self.run_op("energy", member=2, **args)["logged_kcal"])
+        draft = self.run_op("meal", **meal(items=[{"name":"模拟未知", "amount":1, "unit":"份"}]))
+        self.assertIsNone(self.run_op("energy", **args)["deficit_kcal"])
+        self.run_op("confirm", id=draft["id"], version=1)
+        result = self.run_op("energy", **args)
+        self.assertEqual(result["missing_kcal_items"], 1)
+        self.assertIsNone(result["deficit_kcal"])
+
     def test_profile_and_partial_daily_body(self):
         info = self.run_op("profile", height_cm=175, weight_kg=70, fat_pct=22,
                            goal="模拟目标", target_weight_kg=68, timezone="Asia/Shanghai")

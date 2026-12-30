@@ -1,4 +1,4 @@
-"""HealthM 0.5: local household diary for the Codex project."""
+"""HealthM local household diary for the Codex project."""
 from contextlib import closing
 from datetime import date, datetime, timedelta
 from decimal import Decimal, ROUND_HALF_UP
@@ -10,6 +10,7 @@ import sqlite3
 import sys
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
+VERSION = "0.6.0"
 DB = Path(__file__).resolve().parent / "data" / "health.db"
 NUTRIENTS = ("kcal", "protein_g", "fat_g", "carbs_g")
 MEALS = ("早餐", "午餐", "晚餐", "加餐", "其他")
@@ -530,6 +531,86 @@ def diary(db, member, req, today):
             "days_with_meals": sum(bool(v["meals"]) for v in days.values()), "totals": totals(all_items)}
 
 
+# FAO/WHO/UNU, Human energy requirements, Table 5.3. These describe habitual
+# activity, not exercise calories to add to a watch's total expenditure.
+PAL_RANGES = {"轻": (1.40, 1.69), "中": (1.70, 1.99), "高": (2.00, 2.40)}
+
+
+def energy(db, member, req, today, log=None):
+    """Preview only. One diary snapshot, and no weigh-ins after the requested day."""
+    fields(req, ("day", "activity", "pal", "total_kcal", "intake_complete"))
+    day = day_of(req.get("day", "今天"), today)
+    complete = req.get("intake_complete", False)
+    require(type(complete) is bool, "intake_complete 需要布尔值")
+    require(len(req.keys() & {"activity", "pal", "total_kcal"}) <= 1,
+            "活动等级、活动系数和全天总消耗只能提供一项")
+    if "activity" in req:
+        require(isinstance(req["activity"], str) and req["activity"] in PAL_RANGES,
+                "活动等级请用轻、中或高")
+    if "pal" in req:
+        require(number(req["pal"], "pal", 2.4) >= 1.4, "活动系数须在 1.4 至 2.4 之间")
+    if log is None:
+        log = diary(db, member, {"day": day}, today)
+    total = log["totals"]
+    pending = db.execute("""SELECT count(*) FROM meals
+                          WHERE member_id=? AND day=? AND state='draft'""", (member, day)).fetchone()[0]
+    missing = total.get("missing_items", {}).get("kcal", 0)
+    needs = []
+    out = {"state": "preview", "day": day, "logged_kcal": total["kcal"],
+           "missing_kcal_items": missing, "pending_meals": pending,
+           "estimated_items": total["estimated_items"], "intake_complete": complete,
+           "resting_kcal": None, "expenditure_kcal": None, "deficit_kcal": None,
+           "needs": needs, "note": "仅估算。缺口为全天总消耗减全天摄入，负数为盈余。"}
+    if total["kcal"] is None or missing:
+        needs.append("补齐已确认餐食的热量" if missing else "没有已确认餐食")
+    if pending:
+        needs.append("先处理当天待确认餐食")
+    if not complete:
+        needs.append("确认已记全天饮食，含饮料、零食")
+
+    if "total_kcal" in req:
+        spent = number(req["total_kcal"], "total_kcal")
+        out.update(method="用户提供的全天总消耗（含静息）", expenditure_kcal=spent)
+    else:
+        p = db.execute("SELECT age_years,age_as_of,sex,height_cm FROM profile WHERE id=?",
+                       (member,)).fetchone()
+        weight = db.execute("""SELECT day,weight_kg FROM body WHERE member_id=? AND day<=?
+                             AND weight_kg IS NOT NULL ORDER BY day DESC LIMIT 1""",
+                            (member, day)).fetchone()
+        out.update(profile=dict(p), weight=dict(weight) if weight else None)
+        age = p["age_years"]
+        if age is None or not p["age_as_of"] or abs(
+                (date.fromisoformat(day) - date.fromisoformat(p["age_as_of"])).days) >= 365:
+            needs.append("核对该日期的周岁年龄")
+        elif not 19 <= age <= 78:
+            needs.append("超出静息能耗公式研究年龄范围（19 至 78 岁）")
+        elif not p["sex"] or not p["height_cm"] or not weight:
+            needs.append("补齐性别、身高和查询日或之前的体重")
+        else:
+            # Simplified Mifflin–St Jeor (PMID 2305711). REE approximates
+            # basal expenditure here, so REE × PAL is only a rough estimate.
+            resting = (10 * weight["weight_kg"] + 6.25 * p["height_cm"] - 5 * age
+                       + (5 if p["sex"] == "男" else -161))
+            if resting <= 0:
+                needs.append("核对档案数据及单位")
+                return out
+            out.update(resting_kcal=round(resting), method="Mifflin-St Jeor 静息能耗 × 活动系数粗估")
+            if "pal" in req:
+                out.update(pal=req["pal"], expenditure_kcal=round(resting * req["pal"]))
+            elif "activity" in req:
+                factors = PAL_RANGES[req["activity"]]
+                out.update(activity=req["activity"], pal_range=list(factors),
+                           expenditure_range_kcal=[round(resting * x) for x in factors])
+            else:
+                needs.append("提供活动量（轻、中、高）或全天总消耗，运动消耗不能单独代替总消耗")
+    if not needs:
+        if "expenditure_range_kcal" in out:
+            out["deficit_range_kcal"] = [round(x - total["kcal"], 1) for x in out["expenditure_range_kcal"]]
+        else:
+            out["deficit_kcal"] = round(out["expenditure_kcal"] - total["kcal"], 1)
+    return out
+
+
 def bmi_reference(db, member, req, today):
     """Adult Deurenberg et al. (PMID 2043597), not a measured fat percentage."""
     fields(req, ("estimate", "targets"))
@@ -616,12 +697,14 @@ def run_for_member(db, member, op, req):
     today, zone = clock(db, member)
     if op == "status":
         fields(req, ())
-        return {"version": "0.5", "today": today.isoformat(), "zone": zone,
+        return {"version": VERSION, "today": today.isoformat(), "zone": zone,
                 "profile_set": any(value is not None for value in profile(db, member).values()),
                 "body_days": db.execute("SELECT count(*) FROM body WHERE member_id=?", (member,)).fetchone()[0],
                 "meals": dict(db.execute("SELECT state,count(*) FROM meals WHERE member_id=? GROUP BY state", (member,)))}
     if op == "profile":
         return update_profile(db, member, req)
+    if op == "energy":
+        return energy(db, member, req, today)
     if op == "bmi_reference":
         return bmi_reference(db, member, req, today)
     if op == "goal_gap":
