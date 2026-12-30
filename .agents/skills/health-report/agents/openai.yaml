@@ -1,0 +1,4 @@
+interface:
+  display_name: "家庭健康报告"
+  short_description: "生成个人或家人的饮食和身体趋势图，按日期查看日报、周报及长期变化"
+  default_prompt: "请用 $health-report 生成我的近七天报告，说明哪些日期缺记录。"

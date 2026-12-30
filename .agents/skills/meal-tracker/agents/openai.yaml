@@ -1,0 +1,4 @@
+interface:
+  display_name: "饮食记录"
+  short_description: "用照片或文字估算营养、调整实际份量并按家庭成员确认记餐"
+  default_prompt: "请用 $meal-tracker 帮我看这顿饭，核对份量后再记入。"
