@@ -10,7 +10,7 @@ import sqlite3
 import sys
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-VERSION = "0.6.0"
+VERSION = "0.7.0"
 DB = Path(__file__).resolve().parent / "data" / "health.db"
 NUTRIENTS = ("kcal", "protein_g", "fat_g", "carbs_g")
 MEALS = ("早餐", "午餐", "晚餐", "加餐", "其他")

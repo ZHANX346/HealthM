@@ -1,0 +1,4 @@
+{
+  "weight": {"time": "08:30", "timezone": "Asia/Shanghai", "enabled": true},
+  "medication": {"time": "21:00", "timezone": "Asia/Shanghai", "enabled": true}
+}
